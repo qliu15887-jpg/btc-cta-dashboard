@@ -4,9 +4,10 @@ This folder is a static GitHub Pages build of the dashboard. It reads Binance US
 
 ## Publish
 
-1. Create a GitHub repository and upload the contents of this folder to its `main` branch.
-2. In the repository, open **Settings → Pages** and set the source to **GitHub Actions**.
-3. The included workflow publishes the site on every push to `main`. GitHub will show the public URL in **Settings → Pages** and in the workflow deployment.
+1. Push the contents of this folder to the repository's `main` branch.
+2. In the repository, open **Settings → Pages**.
+3. Under **Build and deployment**, choose **Deploy from a branch**, select `main` and `/ (root)`, then save.
+4. GitHub will show the public URL in **Settings → Pages** after the first build completes.
 
 The public URL typically follows `https://<username>.github.io/<repository>/`. The repository must be public when using GitHub Free.
 
