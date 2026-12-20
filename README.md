@@ -1,25 +1,28 @@
-# BTC CTA Dashboard (GitHub Pages)
+# BTC 市场工作台
 
-This folder is a static GitHub Pages build of the dashboard. It reads Binance USDⓈ-M public market endpoints from the visitor's browser; no API key or account data is used.
+GitHub Pages 静态工作台，使用 Binance USDⓈ-M BTCUSDT 永续公开行情。页面支持电脑和手机，无需账户或 API 密钥。
 
-## Order flow and open interest
+## 图表与计算
 
-- CVD sums taker-buy volume minus taker-sell volume over the latest 60 one-minute candles, including the current candle.
-- OI shows the percentage change between the oldest and newest of 13 five-minute open-interest observations.
-- OFI sums changes in best bid and ask prices and sizes over a rolling 60-second window. It starts collecting when the page connects and resets after a disconnect.
-- OBI compares total bid and ask quantities at the top 20 levels of the partial depth stream.
+- 价格图支持 5m、15m、1h、4h。VWAP 使用成交额除以成交量，按 UTC 日重置。支撑与阻力默认取最近一根已收盘 1h K 线之前 24 根的已确认拐点，前高和前低取该窗口的最高与最低价，也可手动设置价位。
+- OI 双轴图以紫线显示 BTC 持仓量，以蓝线显示对应时刻的价格。支持 1h 和 15m 采样，按时间对齐公开持仓记录和已收盘价格。
+- 5m CVD 图显示主动成交净差柱和窗口内累计线。净差为 2 × 主动买量 − 成交量，来自 K 线的近似推导。图表使用已收盘 K 线。
+- 4h EMA、MACD、RSI、KDJ 仅用于方向过滤和状态提示。RSI 背离及 CVD 背离均作为预警。
+- OFI 来自最优买卖报价及数量变化，OBI 来自前 20 档深度。页面展示完成分钟的聚合值及 5m 均值。深度短时下降告警比较连续三次快照的最低均值与前 5m 均值。
+- 资金费率热图展示已结算历史。清算热图按时间和价格聚合本设备收到的抽样强平事件，保留近 24 小时。公开流每秒仅推送最大一笔，不能覆盖全部清算或推算未来强平价。
 
-CVD and OI refresh every minute. The order-book streams use the Binance USDⓈ-M public WebSocket route. These four displays are for observation and do not change the existing CTA score.
+## 条件与告警
 
-## Publish
+默认每分钟刷新，可切换至 5 分钟或手动刷新。设置中可修改关键价位、价格触及距离、OI、资金费率、深度和历史清算价带阈值。页面会记录告警，并可在浏览器允许时发送本机通知。告警需要页面保持打开。移动设备的通知能力取决于浏览器和系统，部分 iOS 版本需要先添加到主屏幕。
 
-1. Push the contents of this folder to the repository's `main` branch.
-2. In the repository, open **Settings → Pages**.
-3. Under **Build and deployment**, choose **Deploy from a branch**, select `main` and `/ (root)`, then save.
-4. GitHub will show the public URL in **Settings → Pages** after the first build completes.
+方向过滤使用已收盘的 4h 价格与 EMA。偏多条件要求方向不偏空、支撑企稳或突破回踩、OI 回升、近 15m CVD 转正。偏空条件要求方向不偏多、阻力滞涨或放量跌破、OI 回升、近 15m CVD 为负。提示仅供人工复核，附参考止损与 2R 目标。OI 无法识别哪一方开仓或平仓，标签为启发式解读。
 
-The public URL typically follows `https://<username>.github.io/<repository>/`. The repository must be public when using GitHub Free.
+## 数据限制
 
-## Data access
+公开行情直接由访问者设备连接。网络、地区限制或接口限流可能导致部分图表不可用。盘口深度下降可能来自成交、撤单或价格移动。行情缺失时不生成结构共振提示。浏览器本地保存设置、告警与已接收的清算样本。
 
-The dashboard calls Binance's public futures endpoints directly. Public hosting solves local-file origin restrictions; it cannot bypass a network or region that blocks Binance. If Binance is unreachable from the device opening the page, the dashboard will show a connection error.
+## 发布
+
+将本目录推送至仓库 main 分支。GitHub Pages 从 main 分支根目录部署。
+
+数据接口说明见 [币安合约市场数据](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data)和[合约行情流说明](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/websocket-market-streams/Connect)。
