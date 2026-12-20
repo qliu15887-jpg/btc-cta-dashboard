@@ -8,8 +8,8 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>BTC 市场工作台 · 结构与订单流</title>
-  <link rel="stylesheet" href="./workbench.css?v=4">
-  <script defer src="./workbench.js?v=4"></script>
+  <link rel="stylesheet" href="./workbench.css?v=5">
+  <script defer src="./workbench.js?v=5"></script>
 </head>
 <body>
   <div class="shell">
@@ -54,6 +54,44 @@
           <h2 id="plan-label">等待数据</h2>
           <p id="plan-text">结构与成交量共振后提醒人工复核。</p>
         </article>
+      </section>
+      <section class="panel trade-panel" aria-labelledby="trade-heading">
+        <div class="panel-head">
+          <div><div class="overline">TRADE PRICE ALERTS</div><h2 id="trade-heading">开单与止盈止损</h2></div>
+          <div class="trade-actions"><span class="tag">价格提醒 · 人工执行</span><button type="button" id="trade-notify">开启浏览器提醒</button></div>
+        </div>
+        <p class="footnote">参考入场价取结构阻力或支撑，止损距离为 1.5 × 1h ATR，止盈参考 2R / 3R。启用后价格固定，可自行修改。</p>
+        <div class="trade-grid">
+          <article class="trade-card long-plan">
+            <div class="trade-card-head"><h3>做多计划</h3><span class="tag" id="long-status">未启用</span></div>
+            <div class="trade-entry"><span>参考开多价</span><strong id="long-entry">--</strong><small id="long-trigger">向上穿越</small></div>
+            <div class="trade-levels">
+              <div><span>止损</span><b class="negative" id="long-stop">--</b></div>
+              <div><span id="long-tp1-label">止盈 1 · 2R</span><b class="positive" id="long-tp1">--</b></div>
+              <div><span id="long-tp2-label">止盈 2 · 3R</span><b class="positive" id="long-tp2">--</b></div>
+            </div>
+            <div class="trade-actions">
+              <button type="button" class="primary" id="long-arm">启用开多提醒</button>
+              <button type="button" id="long-edit">编辑价格</button>
+              <button type="button" id="long-stop-alert" hidden>停止提醒</button>
+            </div>
+          </article>
+          <article class="trade-card short-plan">
+            <div class="trade-card-head"><h3>做空计划</h3><span class="tag" id="short-status">未启用</span></div>
+            <div class="trade-entry"><span>参考开空价</span><strong id="short-entry">--</strong><small id="short-trigger">向下穿越</small></div>
+            <div class="trade-levels">
+              <div><span>止损</span><b class="negative" id="short-stop">--</b></div>
+              <div><span id="short-tp1-label">止盈 1 · 2R</span><b class="positive" id="short-tp1">--</b></div>
+              <div><span id="short-tp2-label">止盈 2 · 3R</span><b class="positive" id="short-tp2">--</b></div>
+            </div>
+            <div class="trade-actions">
+              <button type="button" class="primary" id="short-arm">启用开空提醒</button>
+              <button type="button" id="short-edit">编辑价格</button>
+              <button type="button" id="short-stop-alert" hidden>停止提醒</button>
+            </div>
+          </article>
+        </div>
+        <p class="footnote" id="trade-note">默认上穿开多价、下穿开空价时提示人工复核，触及后继续观察止盈止损价。价格触发不代表已成交。提醒需保持页面打开，手机休眠可能中断提醒。</p>
       </section>
       <section class="panel main-chart">
         <div class="panel-head">
@@ -159,6 +197,24 @@
       </div>
       <div class="dialog-actions"><button type="button" id="settings-reset">恢复默认</button><button class="primary" type="submit">保存设置</button></div>
       <p id="settings-error" class="form-error" role="alert"></p>
+    </form>
+  </dialog>
+  <dialog id="trade-dialog">
+    <form id="trade-form">
+      <div class="panel-head"><h2 id="trade-dialog-title">编辑计划</h2><button type="button" id="trade-close">关闭</button></div>
+      <p class="footnote">价格单位为 USDT。修改已启用的计划会停止原提醒，保存后可重新启用。</p>
+      <div class="settings-grid">
+        <label>入场价<input id="trade-entry-input" type="number" min="0.01" step="any" required></label>
+        <label>止损价<input id="trade-stop-input" type="number" min="0.01" step="any" required></label>
+        <label>止盈 1<input id="trade-tp1-input" type="number" min="0.01" step="any" required></label>
+        <label>止盈 2<input id="trade-tp2-input" type="number" min="0.01" step="any" required></label>
+        <label>入场触发方式<select id="trade-trigger-input"><option value="up">向上穿越</option><option value="down">向下穿越</option><option value="touch">任一方向触及</option></select></label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="trade-recalc">按 2R / 3R 重算止盈</button>
+        <button class="primary" type="submit">保存价格</button>
+      </div>
+      <p class="form-error" id="trade-error" role="alert"></p>
     </form>
   </dialog>
 </body>

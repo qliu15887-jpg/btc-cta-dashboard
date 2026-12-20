@@ -24,9 +24,11 @@
   if (![MIN, 5 * MIN].includes(settings.rate)) settings.rate = MIN;
   let frame = '15m', oiFrame = '1h';
   const state = {
-    bars5:[], bars1:[], bars4:[], oi:[], funding:[], premium:null,
+    bars5:[], bars1:[], bars4:[], tradeBars:[], oi:[], funding:[], premium:null,
     ok:{}, errors:{}, busy:false, backoff:0, analysis:null
   };
+  const tradeSides=['long','short'];
+  let tradePlans=loadTradePlans(), tradeRefreshPending=false, editingTrade=null;
   const api = 'https://fapi.binance.com';
   async function request(path) {
     const controller = new AbortController();
@@ -76,12 +78,17 @@
         return { rate:+r.lastFundingRate, next:+r.nextFundingTime };
       }]
     ];
+    if (tradeSides.some(side=>tradeActive(tradePlans[side])))
+      jobs.push(['tradeBars','/fapi/v1/klines?symbol=BTCUSDT&interval=1m&limit=90',parseBars]);
+    else delete state.errors.tradeBars;
     await Promise.all(jobs.map(async ([key,path,parse]) => {
       try { state[key] = parse(await request(path)); state.ok[key] = Date.now(); delete state.errors[key]; }
       catch (e) { state.errors[key] = e.message || '网络错误'; }
     }));
     state.busy = false; $('refresh').disabled = false;
+    if (jobs.some(job=>job[0]==='tradeBars') && !state.errors.tradeBars) processTradePlans();
     render(); evaluateAlerts();
+    if (tradeRefreshPending) { tradeRefreshPending=false; refresh(); }
   }
   const isFresh = key => !!state.ok[key] && !state.errors[key] && Date.now() - state.ok[key] < Math.max(settings.rate * 2 + MIN, 4 * MIN);
   function closed(bars, interval) { return bars.filter(b => b.t + interval <= Date.now() - 1000); }
@@ -670,6 +677,136 @@
       ? (last?'分钟聚合':'积累中') : '连接中断 / 重试');
     setChart('micro',microSeries());
   }
+  function tradeActive(p) { return !!p && (p.phase==='armed' || p.phase==='watching'); }
+  function validTrade(side,p) {
+    if (!p || ![p.entry,p.stop,p.tp1,p.tp2].every(v=>finite(v) && v>0)) return false;
+    return side==='long' ? p.stop<p.entry && p.entry<p.tp1 && p.tp1<p.tp2
+      : p.stop>p.entry && p.entry>p.tp1 && p.tp1>p.tp2;
+  }
+  function loadTradePlans() {
+    const saved=readStore('trade-plans',{}), plans={};
+    for (const side of tradeSides) {
+      const p=saved && saved[side];
+      if (!validTrade(side,p)) continue;
+      const phase=['draft','armed','watching','done','paused'].includes(p.phase) ? p.phase : 'draft';
+      plans[side]={ entry:p.entry,stop:p.stop,tp1:p.tp1,tp2:p.tp2,phase,
+        trigger:['up','down','touch'].includes(p.trigger)?p.trigger:(side==='long'?'up':'down'),
+        cursor:finite(p.cursor)?p.cursor:0, lastPrice:finite(p.lastPrice)?p.lastPrice:null,
+        hit1:p.hit1===true, reason:typeof p.reason==='string'?p.reason:'' };
+    }
+    return plans;
+  }
+  const roundPrice=n=>Math.round(n*100)/100;
+  function suggestedTrade(side) {
+    const a=state.analysis;
+    if (!a || !a.level || a.hour.length<15 || !isFresh('bars1') || !isFresh('bars5')) return null;
+    if (Date.now()-a.hour[a.hour.length-1].t>3*HOUR) return null;
+    const h=a.hour, tr=[];
+    for (let i=h.length-14;i<h.length;i++)
+      tr.push(Math.max(h[i].h-h[i].l,Math.abs(h[i].h-h[i-1].c),Math.abs(h[i].l-h[i-1].c)));
+    const atr=sum(tr,x=>x)/tr.length, dir=side==='long'?1:-1;
+    const entry=roundPrice(side==='long'?a.level.resistance:a.level.support);
+    const stop=roundPrice(entry-dir*1.5*atr), risk=dir*(entry-stop);
+    const p={ entry,stop,tp1:roundPrice(entry+dir*2*risk),tp2:roundPrice(entry+dir*3*risk),phase:'draft',trigger:side==='long'?'up':'down',
+      cursor:0,lastPrice:null,hit1:false,reason:'' };
+    return validTrade(side,p) ? p : null;
+  }
+  function saveTradePlans() { saveStore('trade-plans',tradePlans); }
+  function renderTradePlans() {
+    for (const side of tradeSides) {
+      const saved=tradePlans[side], p=saved || suggestedTrade(side), activePlan=tradeActive(saved);
+      for (const field of ['entry','stop','tp1','tp2']) text(side+'-'+field,p?fmt(p[field],2):'--');
+      const trigger=p ? p.trigger : side==='long'?'up':'down';
+      const triggerLabel=trigger==='up'?'向上穿越':trigger==='down'?'向下穿越':'任一方向触及';
+      text(side+'-trigger',triggerLabel+'入场价');
+      const risk=p ? Math.abs(p.entry-p.stop) : 0;
+      for (const field of ['tp1','tp2']) {
+        const ratio=p && risk>0 ? Math.abs(p[field]-p.entry)/risk : NaN;
+        text(side+'-'+field+'-label','止盈 '+(field==='tp1'?'1':'2')+(finite(ratio)?' · '+fmt(ratio,1)+'R':''));
+      }
+      let label=!saved ? '参考价 · 未启用' : '未启用';
+      if (saved && saved.phase==='armed') {
+        label=!saved.cursor ? '建立价格基准' : '等待'+triggerLabel;
+      } else if (saved && saved.phase==='watching') label=saved.hit1?'已触及止盈 1 · 观察中':'已触及入场 · 观察中';
+      else if (saved && saved.phase==='done') label='已结束 · '+saved.reason;
+      else if (saved && saved.phase==='paused') label='已暂停 · '+saved.reason;
+      if (activePlan && state.errors.tradeBars) label='行情暂不可用';
+      else if (activePlan && saved.cursor && (!state.tradeBars.length || Date.now()-state.tradeBars[state.tradeBars.length-1].t>2*MIN))
+        label='行情滞后';
+      text(side+'-status',label);
+      const arm=$(side+'-arm');
+      arm.hidden=activePlan; arm.disabled=!p;
+      arm.textContent=saved && ['done','paused'].includes(saved.phase) ? '重新启用' : '启用开'+(side==='long'?'多':'空')+'提醒';
+      $(side+'-stop-alert').hidden=!activePlan;
+    }
+  }
+  function tradeAlert(side,event,title,detail,p) {
+    const item={ key:'trade-'+side+'-'+event, t:Date.now(), title:(side==='long'?'多头':'空头')+'计划 · '+title,
+      detail:detail+' 入场 '+fmt(p.entry,2)+' · 止损 '+fmt(p.stop,2)+' · 止盈 '+fmt(p.tp1,2)+' / '+fmt(p.tp2,2)+' USDT。' };
+    alertLog.unshift(item); alertLog=alertLog.slice(0,50); saveStore('alerts',alertLog); sendNotification(item);
+  }
+  function processTradePlans() {
+    const bars=state.tradeBars, latest=bars[bars.length-1], now=Date.now();
+    if (!latest || now-latest.t>2*MIN) return;
+    let changed=false;
+    for (const side of tradeSides) {
+      const p=tradePlans[side];
+      if (!tradeActive(p)) continue;
+      if (!p.cursor || !finite(p.lastPrice)) {
+        p.cursor=now; p.lastPrice=latest.c; changed=true; continue;
+      }
+      if (now-p.cursor>80*MIN || p.cursor>now+MIN || p.cursor+MIN<bars[0].t) {
+        p.phase='paused'; p.reason='行情间隔过长'; changed=true;
+        tradeAlert(side,'gap','提醒已暂停','缺少连续分钟行情，请检查后重新启用。',p); continue;
+      }
+      let prev=p.lastPrice;
+      for (const b of bars) {
+        if (b.t+MIN<=p.cursor) continue;
+        const full=b.t>=p.cursor, hi=full?b.h:b.c, lo=full?b.l:b.c;
+        if (p.phase==='armed') {
+          const up=(prev<p.entry && hi>=p.entry) || (full && b.o<p.entry && b.c>=p.entry) || (full && prev>=p.entry && lo<p.entry && b.c>=p.entry);
+          const down=(prev>p.entry && lo<=p.entry) || (full && b.o>p.entry && b.c<=p.entry) || (full && prev<=p.entry && hi>p.entry && b.c<=p.entry);
+          const crossed=p.trigger==='touch'
+            ? (full && lo<=p.entry && hi>=p.entry) || up || down
+            : p.trigger==='down' ? down : up;
+          if (crossed) {
+            const stop=side==='long' ? lo<=p.stop : hi>=p.stop;
+            const profit=side==='long' ? hi>=p.tp1 : lo<=p.tp1;
+            if (stop || profit) {
+              p.phase='paused'; p.reason='分钟内先后未知';
+              tradeAlert(side,'ambiguous','入场与退出价同分钟触及','分钟 K 线无法判断先后，请人工核对。',p);
+            } else {
+              p.phase='watching';
+              tradeAlert(side,'entry','触及入场参考价','价格触发提示，请核对结构条件并自行决定是否开仓。',p);
+            }
+            prev=b.c;
+            if (p.phase==='paused') break;
+            continue;
+          }
+        } else if (p.phase==='watching') {
+          const stop=side==='long' ? lo<=p.stop : hi>=p.stop;
+          const tp1=side==='long' ? hi>=p.tp1 : lo<=p.tp1;
+          const tp2=side==='long' ? hi>=p.tp2 : lo<=p.tp2;
+          if (stop && ((!p.hit1 && tp1) || tp2)) {
+            p.phase='paused'; p.reason='分钟内先后未知';
+            tradeAlert(side,'ambiguous','止盈与止损同分钟触及','分钟 K 线无法判断先后，请人工核对。',p); break;
+          }
+          if (stop) {
+            p.phase='done'; p.reason='止损';
+            tradeAlert(side,'stop','触及止损参考价','请核对实际持仓和风险。',p); break;
+          }
+          if (tp1 && !p.hit1) { p.hit1=true; tradeAlert(side,'tp1','触及止盈 1','请核对实际持仓。',p); }
+          if (tp2) {
+            p.phase='done'; p.reason='止盈 2';
+            tradeAlert(side,'tp2','触及止盈 2','请核对实际持仓。',p); break;
+          }
+        }
+        prev=b.c;
+      }
+      p.cursor=now; p.lastPrice=prev; changed=true;
+    }
+    if (changed) saveTradePlans();
+  }
   function updateFeed() {
     const last=state.bars5[state.bars5.length-1], fresh=isFresh('bars5') && last && Date.now()-last.t<15*MIN;
     const errors=Object.keys(state.errors).length;
@@ -722,7 +859,7 @@
     setChart('cvd',cvdSeries(a.five));
     const cv=a.cvd;
     text('cvd-caption',cv ? cv.slopeLabel+' · '+(cv.brokeLow?'累计线跌破近 1h 前低':cv.divergence || '未见明显 15m 背离') : '等待主动成交数据');
-    renderMicro(); renderFunding(); renderLiquidations(price); renderAlertList();
+    renderTradePlans(); renderMicro(); renderFunding(); renderLiquidations(price); renderAlertList();
   }
   let alertLog=readStore('alerts',[]);
   if (!Array.isArray(alertLog)) alertLog=[];
@@ -731,9 +868,13 @@
   let notifications=readStore('notifications',false)===true, registration=null;
   function updateNotify() {
     const supported='Notification' in window && window.isSecureContext;
-    if (!supported) { text('notify','仅页面告警'); $('notify').disabled=true; notifications=false; return; }
+    if (!supported) {
+      for (const id of ['notify','trade-notify']) { text(id,'仅页面告警'); $(id).disabled=true; }
+      notifications=false; return;
+    }
     if (Notification.permission!=='granted') notifications=false;
-    text('notify',notifications?'关闭浏览器提醒':Notification.permission==='denied'?'浏览器提醒已禁用':'开启浏览器提醒');
+    const label=notifications?'关闭浏览器提醒':Notification.permission==='denied'?'浏览器提醒已禁用':'开启浏览器提醒';
+    for (const id of ['notify','trade-notify']) text(id,label);
   }
   async function sendNotification(item) {
     if (!notifications || !('Notification' in window) || Notification.permission!=='granted') return;
@@ -829,7 +970,62 @@
       b.classList.toggle('selected',selected); b.setAttribute('aria-pressed',String(selected));
     });
   }
+  function initTradeControls() {
+    const dialog=$('trade-dialog'), fields=['entry','stop','tp1','tp2'];
+    function openEditor(side) {
+      editingTrade=side;
+      const p=tradePlans[side] || suggestedTrade(side);
+      text('trade-dialog-title','编辑'+(side==='long'?'做多':'做空')+'价格');
+      for (const field of fields) $('trade-'+field+'-input').value=p ? p[field] : '';
+      $('trade-trigger-input').value=p ? p.trigger : side==='long'?'up':'down';
+      text('trade-error',''); dialog.showModal();
+    }
+    for (const side of tradeSides) {
+      $(side+'-edit').onclick=()=>openEditor(side);
+      $(side+'-arm').onclick=()=>{
+        const p=tradePlans[side] || suggestedTrade(side);
+        if (!validTrade(side,p)) return;
+        tradePlans[side]={ ...p,phase:'armed',cursor:0,lastPrice:null,hit1:false,reason:'' };
+        saveTradePlans(); renderTradePlans();
+        if (state.busy) tradeRefreshPending=true; else refresh();
+      };
+      $(side+'-stop-alert').onclick=()=>{
+        const p=tradePlans[side];
+        if (!p) return;
+        p.phase='draft'; p.cursor=0; p.lastPrice=null; p.hit1=false; p.reason='';
+        if (!tradeSides.some(s=>tradeActive(tradePlans[s]))) delete state.errors.tradeBars;
+        saveTradePlans(); renderTradePlans(); updateFeed();
+      };
+    }
+    $('trade-close').onclick=()=>dialog.close();
+    $('trade-recalc').onclick=()=>{
+      const entry=Number($('trade-entry-input').value), stop=Number($('trade-stop-input').value), dir=editingTrade==='long'?1:-1;
+      const risk=dir*(entry-stop);
+      if (!(entry>0 && stop>0 && risk>0)) {
+        text('trade-error','请先填写正确方向的入场价和止损价。'); return;
+      }
+      $('trade-tp1-input').value=roundPrice(entry+dir*2*risk);
+      $('trade-tp2-input').value=roundPrice(entry+dir*3*risk);
+      text('trade-error','');
+    };
+    $('trade-form').onsubmit=e=>{
+      e.preventDefault();
+      if (!tradeSides.includes(editingTrade)) return;
+      const p={};
+      for (const field of fields) p[field]=Number($('trade-'+field+'-input').value);
+      p.trigger=$('trade-trigger-input').value;
+      if (!validTrade(editingTrade,p)) {
+        text('trade-error',editingTrade==='long'?'做多需满足止损低于入场，止盈 1、2 依次高于入场。'
+          :'做空需满足止损高于入场，止盈 1、2 依次低于入场。'); return;
+      }
+      tradePlans[editingTrade]={ ...p,phase:'draft',cursor:0,lastPrice:null,hit1:false,reason:'' };
+      if (!tradeSides.some(s=>tradeActive(tradePlans[s]))) delete state.errors.tradeBars;
+      saveTradePlans(); dialog.close(); renderTradePlans(); updateFeed();
+    };
+    $('trade-notify').onclick=()=>$('notify').click();
+  }
   function initControls() {
+    initTradeControls();
     $('refresh-rate').value=String(settings.rate);
     $('refresh-rate').onchange=()=>{
       settings.rate=Number($('refresh-rate').value)===5*MIN ? 5*MIN : MIN;
