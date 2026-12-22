@@ -88,6 +88,7 @@
     state.busy = false; $('refresh').disabled = false;
     if (jobs.some(job=>job[0]==='tradeBars') && !state.errors.tradeBars) processTradePlans();
     render(); evaluateAlerts();
+    window.dispatchEvent(new Event('workbench:refresh'));
     if (tradeRefreshPending) { tradeRefreshPending=false; refresh(); }
   }
   const isFresh = key => !!state.ok[key] && !state.errors[key] && Date.now() - state.ok[key] < Math.max(settings.rate * 2 + MIN, 4 * MIN);

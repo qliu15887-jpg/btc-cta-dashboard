@@ -10,6 +10,8 @@ GitHub Pages 静态工作台，使用 Binance USDⓈ-M BTCUSDT 永续公开行�
 - 4h EMA、MACD、RSI、KDJ 仅用于方向过滤和状态提示。RSI 背离及 CVD 背离均作为预警。
 - OFI 来自最优买卖报价及数量变化，OBI 来自前 20 档深度。页面展示完成分钟的聚合值及 5m 均值。深度短时下降告警比较连续三次快照的最低均值与前 5m 均值。
 - 资金费率热图展示已结算历史。清算热图按时间和价格聚合本设备收到的抽样强平事件，保留近 24 小时。公开流每秒仅推送最大一笔，不能覆盖全部清算或推算未来强平价。
+- AHR999 使用币安 BTCUSDT 现货日线，按最近 200 根日线（含当前日）收盘价计算几何均价。拟合估值为 10^(5.84 × log10(自 2009-01-03 起的天数) − 17.01)，指数为（现价 / 几何均价）×（现价 / 拟合估值）。USDT 与美元近似等值，当前日指数为估算。
+- USDT 市值来自 DefiLlama 的 totalCirculatingUSD，按日度观测计算较前一日及 7 日前的变化。市值变化无法直接证明资金流入 BTC。
 
 ## 条件与告警
 
@@ -25,8 +27,12 @@ GitHub Pages 静态工作台，使用 Binance USDⓈ-M BTCUSDT 永续公开行�
 
 公开行情直接由访问者设备连接。网络、地区限制或接口限流可能导致部分图表不可用。盘口深度下降可能来自成交、撤单或价格移动。行情缺失时不生成结构共振提示。浏览器本地保存设置、告警与已接收的清算样本。
 
+长期指标连接失败时显示本机缓存或注明日期的发布快照。BTC 日线增量随页面刷新，USDT 日度数据通常每小时重新获取。运行 scripts/build-macro-snapshot.py 可重新生成发布快照。
+
 ## 发布
 
 将本目录推送至仓库 main 分支。GitHub Pages 从 main 分支根目录部署。
 
 数据接口说明见 [币安合约市场数据](https://developers.binance.com/en/docs/catalog/core-trading-derivatives-trading-usd-s-m-futures/api/rest-api/market-data)和[合约行情流说明](https://developers.binance.com/en/docs/products/derivatives-trading-usds-futures/websocket-market-streams/Connect)。
+
+AHR999 公式参考 [CoinGlass 说明](https://docs.coinglass.com/reference/ahr999)，USDT 数据口径见 [DefiLlama API 文档](https://github.com/DefiLlama/api-docs/blob/main/llms-free.txt)。

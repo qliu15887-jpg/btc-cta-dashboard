@@ -85,6 +85,21 @@ h1 { margin:5px 0 3px; font-size:clamp(28px,4vw,47px); letter-spacing:-.05em; li
 .trade-actions { justify-content:flex-start }
 .trade-actions button { padding:6px 10px; font-size:12px }
 .trade-actions [hidden] { display:none }
+.macro-section { min-width:0 }
+.macro-section > .panel-head h2 { font-size:clamp(20px,2.4vw,27px); margin-top:3px }
+.macro-card { display:flex; flex-direction:column; gap:5px }
+.macro-headline { display:flex; align-items:center; gap:9px; flex-wrap:wrap }
+.macro-headline strong { font-size:clamp(25px,3vw,38px); line-height:1.15; font-variant-numeric:tabular-nums; letter-spacing:-.04em }
+.macro-stats { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; margin:5px 0 }
+.macro-stats div { background:var(--panel-deep); border:1px solid var(--line); border-radius:9px; padding:8px 10px; min-width:0 }
+.macro-stats span,.macro-stats b { display:block; overflow-wrap:anywhere }
+.macro-stats span,.macro-stats small,.macro-readout { font-size:11px; color:var(--muted) }
+.macro-stats b { font-size:15px; font-variant-numeric:tabular-nums }
+.macro-plot { height:160px; min-width:0; position:relative }
+.macro-plot svg { width:100%; height:100%; display:block; touch-action:pan-y }
+.macro-readout { min-height:17px }
+.macro-section a { color:var(--blue) }
+.macro-card .footnote { margin-top:auto }
 .positive { color:var(--teal)!important }
 .negative { color:var(--red)!important }
 .warning { color:var(--gold)!important }

@@ -8,8 +8,9 @@
   <link rel="apple-touch-icon" href="./icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>BTC 市场工作台 · 结构与订单流</title>
-  <link rel="stylesheet" href="./workbench.css?v=5">
-  <script defer src="./workbench.js?v=5"></script>
+  <link rel="stylesheet" href="./workbench.css?v=6">
+  <script defer src="./workbench.js?v=6"></script>
+  <script defer src="./macro-metrics.js?v=6"></script>
 </head>
 <body>
   <div class="shell">
@@ -92,6 +93,41 @@
           </article>
         </div>
         <p class="footnote" id="trade-note">默认上穿开多价、下穿开空价时提示人工复核，触及后继续观察止盈止损价。价格触发不代表已成交。提醒需保持页面打开，手机休眠可能中断提醒。</p>
+      </section>
+      <section class="macro-section" aria-labelledby="macro-heading">
+        <div class="panel-head">
+          <div><div class="overline">LONG-TERM CONTEXT</div><h2 id="macro-heading">长期估值与稳定币</h2></div>
+          <div class="segmented" id="macro-frames" aria-label="长期指标图表范围">
+            <button type="button" data-days="30" class="selected" aria-pressed="true">30天</button>
+            <button type="button" data-days="90">90天</button>
+          </div>
+        </div>
+        <div class="two-col">
+          <article class="panel macro-card">
+            <div class="panel-head"><div><div class="overline">BITCOIN VALUATION</div><h2>AHR999</h2></div><span class="tag" id="ahr-status">读取中</span></div>
+            <div class="macro-headline"><strong id="ahr-value">--</strong><span class="tag" id="ahr-zone">等待数据</span></div>
+            <div class="macro-stats">
+              <div><span>200日几何均价</span><b id="ahr-mean">--</b></div>
+              <div><span>拟合估值</span><b id="ahr-fit">--</b></div>
+            </div>
+            <div class="macro-plot" id="ahr-plot"><svg id="ahr-svg" role="img" aria-label="AHR999 历史曲线"></svg></div>
+            <p class="macro-readout" id="ahr-readout">等待日线数据</p>
+            <p class="footnote">按 BTCUSDT 现货日线估算。低于 0.45、0.45–1.2、高于 1.2 为历史观察区间，不能单独作为开仓依据。</p>
+            <p class="footnote">计算式为（价格 ÷ 200日几何均价）×（价格 ÷ 拟合估值）。</p>
+          </article>
+          <article class="panel macro-card">
+            <div class="panel-head"><div><div class="overline">STABLECOIN CAPITALIZATION</div><h2>USDT 市值变化</h2></div><span class="tag" id="usdt-status">读取中</span></div>
+            <div class="macro-headline"><strong id="usdt-value">--</strong><span class="tag">亿美元</span></div>
+            <div class="macro-stats">
+              <div><span>较前一日</span><b id="usdt-day">--</b><small id="usdt-day-amount">--</small></div>
+              <div><span>较 7 日前</span><b id="usdt-week">--</b><small id="usdt-week-amount">--</small></div>
+            </div>
+            <div class="macro-plot" id="usdt-plot"><svg id="usdt-svg" role="img" aria-label="USDT 市值历史曲线"></svg></div>
+            <p class="macro-readout" id="usdt-readout">等待日度数据</p>
+            <p class="footnote">使用 DefiLlama 的美元计价流通市值日度观测。市值变化不能直接等同于流入 BTC 的资金。</p>
+          </article>
+        </div>
+        <p class="footnote">AHR999 为长期模型，当前日使用最新现货价格估算。USDT 市值为日度数据。数据源为 <a href="https://github.com/binance/binance-spot-api-docs/blob/master/faqs/market_data_only.md" target="_blank" rel="noopener noreferrer">币安现货</a> 与 <a href="https://defillama.com/stablecoins" target="_blank" rel="noopener noreferrer">DefiLlama</a>，连接失败时显示带日期的缓存或发布快照。</p>
       </section>
       <section class="panel main-chart">
         <div class="panel-head">
