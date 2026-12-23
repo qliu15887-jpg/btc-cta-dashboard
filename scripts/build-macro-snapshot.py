@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import os
+import re
 import time
 import urllib.request
 from pathlib import Path
@@ -57,6 +58,14 @@ def main():
     }
     out = Path(__file__).resolve().parents[1] / "macro-snapshot.json"
     out.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    page = out.parent / "index.html"
+    html = page.read_text(encoding="utf-8")
+    seed = json.dumps({"observedAt": usdt_at, "points": result["usdt"]}, separators=(",", ":"))
+    html, count = re.subn(r'(<script type="application/json" id="usdt-seed">).*?(</script>)',
+                          lambda m: m.group(1) + seed + m.group(2), html, count=1)
+    if count != 1:
+        raise ValueError("USDT seed element missing from index.html")
+    page.write_text(html, encoding="utf-8")
     print(f"Wrote {out.name} with {len(result['ahr'])} AHR999 and {len(result['usdt'])} USDT points")
 
 

@@ -24,6 +24,14 @@
     return Array.isArray(rows) ? rows.filter(r=>r && finite(r.t) && r.t<=Date.now() && fields.every(k=>finite(r[k])))
       .sort((a,b)=>a.t-b.t) : [];
   }
+  function dailyUsdt(rows) {
+    const byDay=new Map();
+    for (const row of validSeries(rows,['value'])) {
+      const t=Math.floor(row.t/DAY)*DAY;
+      byDay.set(t,{t,value:row.value});
+    }
+    return [...byDay.values()].sort((a,b)=>a.t-b.t).slice(-120);
+  }
   function mergeBars(rows) {
     if (!Array.isArray(rows)) throw Error('Invalid BTC data');
     const incoming=rows.map(r=>({t:+r[0],price:+r[4]})).filter(r=>finite(r.t) && finite(r.price) && r.t<=Date.now());
@@ -44,8 +52,8 @@
     }
     return result.slice(-90);
   }
-  async function getJson(url) {
-    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),60000);
+  async function getJson(url,timeout=60000) {
+    const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),timeout);
     try {
       const response=await fetch(url,{signal:controller.signal,cache:'no-store'});
       if (!response.ok) throw Error('HTTP '+response.status);
@@ -69,18 +77,19 @@
   async function loadUsdt(force=false) {
     const now=Date.now();
     if (usdtBusy || now-usdtAttempt<60000 || (!force && usdtError && now-usdtAttempt<15*MIN)
-      || (!force && usdtAt && now-usdtAt<HOUR)) return;
+      || (!force && usdtSource!=='snapshot' && usdtAt && now-usdtAt<HOUR)) return;
     usdtBusy=true; usdtAttempt=now;
     try {
-      const rows=await getJson('https://stablecoins.llama.fi/stablecoincharts/all?stablecoin=1');
+      const rows=await getJson('https://stablecoins.llama.fi/stablecoincharts/all?stablecoin=1',15000);
       if (!Array.isArray(rows)) throw Error('Invalid USDT data');
       const map=new Map();
       for (const row of rows) {
         const t=Number(row.date)*1000, value=Number(row.totalCirculatingUSD && row.totalCirculatingUSD.peggedUSD);
         if (finite(t) && t<=Date.now() && finite(value)) map.set(t,value);
       }
-      const result=[...map.entries()].sort((a,b)=>a[0]-b[0]).slice(-120).map(([t,value])=>({t,value}));
+      const result=dailyUsdt([...map.entries()].map(([t,value])=>({t,value})));
       if (result.length<30) throw Error('Incomplete USDT history');
+      if (usdt.length && result[result.length-1].t<usdt[usdt.length-1].t) throw Error('Older USDT history');
       usdt=result; usdtAt=Date.now(); usdtSource='live'; usdtError=false; saveCache();
     } catch { usdtError=true; }
     finally { usdtBusy=false; render(); }
@@ -89,6 +98,7 @@
   function status(id,source,error,at,latest,busy,lag) {
     const stamp=at ? day(at).slice(5)+' '+clock(at) : '';
     let label=busy?'连接中':source==='snapshot'?'发布快照 '+stamp:source==='cache'?'本机缓存 '+stamp:'已更新 '+stamp;
+    if (busy && latest) label='更新中 · 显示'+(source==='snapshot'?'快照':'缓存');
     if (error) label=latest?'连接失败 · '+(source==='snapshot'?'快照':'缓存'):'连接失败';
     else if (!busy && latest && Date.now()-latest>lag) label='数据滞后';
     else if (!latest && !busy) label='暂无数据';
@@ -98,7 +108,8 @@
   function seriesChange(rows,daysBack) {
     const last=rows[rows.length-1];
     if (!last) return null;
-    const prior=rows.find(r=>r.t===last.t-daysBack*DAY);
+    const target=Math.floor(last.t/DAY)-daysBack;
+    const prior=rows.find(r=>Math.floor(r.t/DAY)===target);
     return prior ? {pct:(last.value/prior.value-1)*100,amount:last.value-prior.value} : null;
   }
   function changeLabel(id,rows,n) {
@@ -189,10 +200,17 @@
   if (cached) {
     btcBars=validSeries(cached.btcBars,['price']).slice(-300);
     ahr=validSeries(cached.ahr,['value','price','mean','fit']).slice(-90);
-    usdt=validSeries(cached.usdt,['value']).slice(-120);
+    usdt=dailyUsdt(cached.usdt);
     btcAt=finite(cached.btcAt)?cached.btcAt:0; usdtAt=finite(cached.usdtAt)?cached.usdtAt:0;
     btcSource=usdtSource='cache';
   }
+  try {
+    const seed=JSON.parse($('usdt-seed').textContent);
+    const points=dailyUsdt(seed.points);
+    if (points.length && (!usdt.length || points[points.length-1].t>usdt[usdt.length-1].t)) {
+      usdt=points; usdtAt=Number(seed.observedAt)||0; usdtSource='snapshot';
+    }
+  } catch {}
   for (const kind of ['ahr','usdt']) bindPlot(kind);
   $('macro-frames').querySelectorAll('button').forEach(button=>button.onclick=()=>{
     days=Number(button.dataset.days)===90?90:30;
@@ -207,9 +225,9 @@
   } else window.addEventListener('resize',()=>{plot('ahr',ahr);plot('usdt',usdt);});
   render();
   if (!ahr.length || !usdt.length) {
-    getJson('./macro-snapshot.json?v=6').then(snapshot=>{
+    getJson('./macro-snapshot.json?v=7').then(snapshot=>{
       if (!ahr.length) { ahr=validSeries(snapshot.ahr,['value','price','mean','fit']).slice(-90); btcAt=Number(snapshot.btcObservedAt)||0; btcSource='snapshot'; }
-      if (!usdt.length) { usdt=validSeries(snapshot.usdt,['value']).slice(-120); usdtAt=Number(snapshot.usdtObservedAt)||0; usdtSource='snapshot'; }
+      if (!usdt.length) { usdt=dailyUsdt(snapshot.usdt); usdtAt=Number(snapshot.usdtObservedAt)||0; usdtSource='snapshot'; }
       render();
     }).catch(()=>{});
   }
